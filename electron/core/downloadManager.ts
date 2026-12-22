@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { DownloadRequest, DownloadTask } from '../../shared/types';
 import { BinaryManager } from './binaryManager';
+import { mergeProbedMetadata, probeAndGenerateThumbnail } from './mediaProbe';
 import { parseYtDlpLine } from './progressParser';
 import {
   sanitizeHeaders,
@@ -35,11 +36,15 @@ export class DownloadManager {
   private activeProcesses = new Map<string, ChildProcess>();
   private lastEmit = 0;
 
+  private readonly thumbnailsDir: string;
+
   constructor(
     private readonly binaryManager: BinaryManager,
     private readonly store: AppStore,
+    userDataDir: string,
     private readonly onUpdate: () => void
   ) {
+    this.thumbnailsDir = path.join(userDataDir, 'thumbnails');
     this.tasks = this.store.getDownloads().filter((t) => (t.kind ?? 'video') === 'video');
   }
 
@@ -83,6 +88,7 @@ export class DownloadManager {
       headers: sanitizeHeaders(req.headers),
       subtitles: Boolean(req.subtitles),
       playlist: Boolean(req.playlist),
+      metadata: req.metadata,
     };
 
     this.tasks.unshift(task);
@@ -350,6 +356,27 @@ export class DownloadManager {
           if (fs.existsSync(guessed)) {
             task.outputPath = guessed;
           }
+        }
+        if (task.outputPath) {
+          const filePath = task.outputPath;
+          const needThumb = !task.thumbnail && !task.localThumbnailPath;
+          probeAndGenerateThumbnail(
+            filePath,
+            task.id,
+            this.thumbnailsDir,
+            this.binaryManager,
+            needThumb
+          )
+            .then((probed) => {
+              task.metadata = mergeProbedMetadata(task.metadata, probed);
+              if (probed.thumbnailPath) {
+                task.localThumbnailPath = probed.thumbnailPath;
+              }
+              this.emit(true);
+            })
+            .catch(() => {
+              // Best-effort probe
+            });
         }
       } else {
         task.status = 'error';

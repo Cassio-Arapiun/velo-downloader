@@ -13,6 +13,9 @@ const DESKTOP_USER_AGENT =
 interface DomInspectionResult {
   title: string;
   thumbnail?: string;
+  description?: string;
+  duration?: number;
+  resolution?: string;
   mediaUrls: string[];
 }
 
@@ -153,10 +156,18 @@ export async function deepSniffPage(rawUrl: string): Promise<AnalyzedMedia> {
             const push = (u) => {
               if (typeof u === 'string' && /^https?:\\/\\//i.test(u)) mediaUrls.push(u);
             };
+            let duration = undefined;
+            let resolution = undefined;
             document.querySelectorAll('video').forEach((v) => {
               v.muted = true;
               push(v.currentSrc);
               push(v.src);
+              if (!duration && Number.isFinite(v.duration) && v.duration > 0) {
+                duration = Math.round(v.duration);
+              }
+              if (!resolution && v.videoWidth && v.videoHeight) {
+                resolution = v.videoWidth + 'x' + v.videoHeight;
+              }
               try { v.play().catch(() => {}); } catch {}
             });
             document.querySelectorAll('video source, source[type*="video"], source[type*="mpegurl"]').forEach((s) => {
@@ -167,10 +178,14 @@ export async function deepSniffPage(rawUrl: string): Promise<AnalyzedMedia> {
 
             const ogImg = document.querySelector('meta[property="og:image"], meta[name="twitter:image"]');
             const ogTitle = document.querySelector('meta[property="og:title"]');
+            const ogDesc = document.querySelector('meta[property="og:description"], meta[name="description"]');
 
             return {
               title: (ogTitle && ogTitle.getAttribute('content')) || document.title || '',
               thumbnail: (ogImg && ogImg.getAttribute('content')) || undefined,
+              description: (ogDesc && ogDesc.getAttribute('content')) || undefined,
+              duration,
+              resolution,
               mediaUrls
             };
           })();
@@ -232,10 +247,19 @@ export async function deepSniffPage(rawUrl: string): Promise<AnalyzedMedia> {
     title: domResult.title?.trim() || `Vídeo de ${extractDomain(url)}`,
     domain: extractDomain(url),
     thumbnail: domResult.thumbnail,
+    duration: domResult.duration,
     isPlaylist: false,
     hasSubtitles: false,
     formats,
     sniffedStreams: streams,
     requestHeaders: primary.headers,
+    metadata: {
+      mediaType: 'video',
+      description: domResult.description?.trim().slice(0, 600) || undefined,
+      duration: domResult.duration,
+      resolution: domResult.resolution,
+      sourceTag: primary.kind.toUpperCase(),
+      posterUrl: domResult.thumbnail,
+    },
   };
 }

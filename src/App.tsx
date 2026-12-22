@@ -14,6 +14,7 @@ import { UrlInputBar } from './components/UrlInputBar';
 import { MediaPreviewCard } from './components/MediaPreviewCard';
 import { TorrentPreviewCard } from './components/TorrentPreviewCard';
 import { DownloadItem } from './components/DownloadItem';
+import { MediaDetailsModal } from './components/MediaDetailsModal';
 import { SettingsModal } from './components/SettingsModal';
 
 type FilterTab = 'all' | 'active' | 'torrents' | 'completed';
@@ -42,6 +43,7 @@ export default function App() {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [engineStatus, setEngineStatus] = useState<EngineStatus | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [inspectTaskId, setInspectTaskId] = useState<string | null>(null);
   const [filterTab, setFilterTab] = useState<FilterTab>('all');
 
   useEffect(() => {
@@ -220,6 +222,11 @@ export default function App() {
   const completedCount = useMemo(
     () => downloads.filter((d) => d.status === 'completed').length,
     [downloads]
+  );
+
+  const inspectedTask = useMemo(
+    () => (inspectTaskId ? downloads.find((d) => d.id === inspectTaskId) ?? null : null),
+    [downloads, inspectTaskId]
   );
 
   const visibleDownloads = useMemo(() => {
@@ -401,6 +408,7 @@ export default function App() {
                     <DownloadItem
                       key={task.id}
                       task={task}
+                      onInspect={(t) => setInspectTaskId(t.id)}
                       onPause={(id) => window.velo.pauseDownload(id)}
                       onResume={(id) => window.velo.resumeDownload(id)}
                       onCancel={(id) => window.velo.cancelDownload(id)}
@@ -414,6 +422,10 @@ export default function App() {
           )}
         </div>
       </main>
+
+      {inspectedTask && (
+        <MediaDetailsModal task={inspectedTask} onClose={() => setInspectTaskId(null)} />
+      )}
 
       {settingsOpen && settings && (
         <SettingsModal

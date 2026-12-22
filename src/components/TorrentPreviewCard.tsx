@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  Calendar,
   Check,
+  Clock,
   Download,
   FileText,
   Film,
   FolderOpen,
   Magnet,
+  Play,
+  Star,
   Subtitles,
   X,
   Zap,
@@ -16,7 +20,7 @@ import type {
   TorrentDownloadRequest,
   TorrentFileEntry,
 } from '@shared/types';
-import { formatBytes } from '../utils/format';
+import { formatBytes, formatRuntime } from '../utils/format';
 
 interface TorrentPreviewCardProps {
   torrent: AnalyzedTorrent;
@@ -44,11 +48,13 @@ export function TorrentPreviewCard({
     settings.torrent.prioritizeMovieHeadTail
   );
   const [customDir, setCustomDir] = useState<string | null>(null);
+  const [showTrailer, setShowTrailer] = useState(false);
 
   useEffect(() => {
     setSelectedIndices(getSmartMovieIndices(torrent.files));
     setPrioritizeStreaming(settings.torrent.prioritizeMovieHeadTail);
     setCustomDir(null);
+    setShowTrailer(false);
   }, [torrent, settings.torrent.prioritizeMovieHeadTail]);
 
   const selectedSet = useMemo(() => new Set(selectedIndices), [selectedIndices]);
@@ -91,26 +97,58 @@ export function TorrentPreviewCard({
           ? selectedIndices
           : undefined,
       prioritizeStreaming,
+      thumbnail: torrent.thumbnail,
+      metadata: torrent.metadata,
     });
   };
 
   const hasMultipleFiles = torrent.files.length > 1;
   const hasMovieFilterBenefit =
     hasMultipleFiles && getSmartMovieIndices(torrent.files).length < torrent.files.length;
+  const meta = torrent.metadata;
+  const displayTitle = meta?.cleanTitle || torrent.name;
+  const techTags = [
+    meta?.resolution,
+    meta?.sourceTag,
+    meta?.videoCodec,
+    meta?.audioCodec,
+    meta?.seasonEpisode,
+  ].filter(Boolean) as string[];
 
   return (
     <div className="rounded-2xl bg-[#111114] border border-emerald-500/20 p-4 shadow-xl shadow-black/40">
-      {/* Header */}
-      <div className="flex items-start gap-3.5">
-        <div className="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center shrink-0">
-          <Magnet className="w-5 h-5 text-emerald-400" />
+      {/* Header with Movie Poster & Rich Metadata */}
+      <div className="flex flex-col sm:flex-row items-start gap-4">
+        <div
+          className={`relative rounded-xl overflow-hidden border shrink-0 flex items-center justify-center ${
+            torrent.thumbnail
+              ? 'w-24 sm:w-28 aspect-[2/3] bg-zinc-900 border-white/[0.08] mx-auto sm:mx-0'
+              : 'w-12 h-12 bg-emerald-500/10 border-emerald-500/25'
+          }`}
+        >
+          {torrent.thumbnail ? (
+            <img
+              src={torrent.thumbnail}
+              alt={displayTitle}
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <Magnet className="w-5 h-5 text-emerald-400" />
+          )}
         </div>
 
-        <div className="flex-1 min-w-0">
+        <div className="flex-1 min-w-0 w-full">
           <div className="flex items-start justify-between gap-2">
-            <h2 className="text-[14px] font-semibold text-zinc-100 leading-snug line-clamp-2 break-words">
-              {torrent.name}
-            </h2>
+            <div className="min-w-0">
+              <h2 className="text-[15px] font-semibold text-zinc-100 leading-snug line-clamp-2 break-words">
+                {displayTitle}
+              </h2>
+              {meta?.cleanTitle && meta.cleanTitle !== torrent.name && (
+                <p className="mt-0.5 text-[11px] text-zinc-500 font-mono truncate" title={torrent.name}>
+                  {torrent.name}
+                </p>
+              )}
+            </div>
             <button
               onClick={onDismiss}
               title="Fechar prévia"
@@ -120,33 +158,94 @@ export function TorrentPreviewCard({
             </button>
           </div>
 
-          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
+          {/* Cinema metadata line */}
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-zinc-400">
             <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 font-medium">
-              TORRENT
+              {meta?.mediaType === 'series' ? 'SÉRIE' : 'TORRENT'}
             </span>
+            {meta?.year && (
+              <span className="inline-flex items-center gap-1">
+                <Calendar className="w-3 h-3 text-zinc-500" />
+                {meta.year}
+              </span>
+            )}
+            {meta?.duration && (
+              <span className="inline-flex items-center gap-1">
+                <Clock className="w-3 h-3 text-zinc-500" />
+                {formatRuntime(meta.duration)}
+              </span>
+            )}
+            {meta?.rating && (
+              <span className="inline-flex items-center gap-1 text-amber-300">
+                <Star className="w-3 h-3 fill-current" />
+                {meta.rating}
+              </span>
+            )}
+            {meta?.genres && meta.genres.length > 0 && (
+              <span className="text-zinc-300">{meta.genres.join(', ')}</span>
+            )}
             {selectedBytes ? (
               <span className="tabular-nums text-zinc-300 font-medium">
                 {formatBytes(selectedBytes)}
               </span>
-            ) : (
-              <span>Tamanho via DHT/Trackers</span>
-            )}
-            <span className="text-zinc-600">·</span>
-            <span className="inline-flex items-center gap-1 text-emerald-400/90">
-              <Zap className="w-3 h-3" />
-              DHT + PEX + {torrent.boostedTrackersCount} trackers turbo
+            ) : null}
+          </div>
+
+          {/* Technical release badges + tracker boost */}
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px]">
+            {techTags.map((tag) => (
+              <span
+                key={tag}
+                className="px-2 py-0.5 rounded-md bg-white/[0.05] border border-white/[0.07] text-zinc-300 font-medium"
+              >
+                {tag}
+              </span>
+            ))}
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/20 text-emerald-300">
+              <Zap className="w-2.5 h-2.5" />
+              DHT + PEX + {torrent.boostedTrackersCount} trackers
             </span>
-            {torrent.infoHash && (
-              <>
-                <span className="text-zinc-600">·</span>
-                <span className="font-mono text-[10px] text-zinc-500">
-                  {torrent.infoHash.slice(0, 10)}
-                </span>
-              </>
+            {meta?.previewVideoUrl && (
+              <button
+                type="button"
+                onClick={() => setShowTrailer((v) => !v)}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 hover:bg-indigo-500/25 transition-colors cursor-pointer"
+              >
+                <Play className="w-2.5 h-2.5 fill-current" />
+                <span>{showTrailer ? 'Ocultar trailer' : 'Ver trailer'}</span>
+              </button>
             )}
           </div>
+
+          {/* Synopsis / Director */}
+          {meta?.description && (
+            <p className="mt-2.5 text-xs text-zinc-400 leading-relaxed line-clamp-3">
+              {meta.description}
+            </p>
+          )}
+          {(meta?.director || meta?.cast) && (
+            <p className="mt-1.5 text-[11px] text-zinc-500 truncate">
+              {meta.director ? `Direção: ${meta.director}` : ''}
+              {meta.director && meta.cast ? ' · ' : ''}
+              {meta.cast ? `Elenco: ${meta.cast}` : ''}
+            </p>
+          )}
         </div>
       </div>
+
+      {/* Inline Official Trailer Preview */}
+      {showTrailer && meta?.previewVideoUrl && (
+        <div className="mt-3.5 rounded-xl overflow-hidden bg-black border border-white/[0.08]">
+          <video
+            src={meta.previewVideoUrl}
+            poster={torrent.thumbnail}
+            controls
+            autoPlay
+            playsInline
+            className="w-full max-h-64 bg-black"
+          />
+        </div>
+      )}
 
       {/* File selection list for .torrent files */}
       {torrent.files.length > 0 ? (

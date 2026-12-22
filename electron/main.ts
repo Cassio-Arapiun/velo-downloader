@@ -1,6 +1,7 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, protocol, session, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import type {
   AppSettings,
   DownloadRequest,
@@ -10,6 +11,7 @@ import type {
 } from '../shared/types';
 import { BinaryManager } from './core/binaryManager';
 import { DownloadManager } from './core/downloadManager';
+import { enrichTorrentMetadata } from './core/movieMetadata';
 import {
   isDangerousExecutable,
   isPathWithinDirectories,
@@ -35,6 +37,77 @@ let trackerService: TrackerService;
 let ytdlpService: YtDlpService;
 let downloadManager: DownloadManager;
 let torrentManager: TorrentManager;
+
+// Register privileged custom protocol for safe local preview & generated thumbnails
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'velo-media',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      stream: true,
+    },
+  },
+]);
+
+const MEDIA_MIME_MAP: Record<string, string> = {
+  '.mp4': 'video/mp4',
+  '.m4v': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
+  '.mkv': 'video/x-matroska',
+  '.avi': 'video/x-msvideo',
+  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+};
+
+function createLocalMediaResponse(filePath: string, request: Request): Response {
+  const stat = fs.statSync(filePath);
+  const fileSize = stat.size;
+  const ext = path.extname(filePath).toLowerCase();
+  const contentType = MEDIA_MIME_MAP[ext] || 'application/octet-stream';
+  const rangeHeader = request.headers.get('range');
+
+  if (rangeHeader) {
+    const match = rangeHeader.match(/bytes=(\d*)-(\d*)/);
+    if (match) {
+      const start = match[1] ? Number(match[1]) : 0;
+      const end = match[2] ? Math.min(Number(match[2]), fileSize - 1) : fileSize - 1;
+      if (start >= fileSize || end < start) {
+        return new Response(null, {
+          status: 416,
+          headers: { 'Content-Range': `bytes */${fileSize}` },
+        });
+      }
+      const chunkSize = end - start + 1;
+      const nodeStream = fs.createReadStream(filePath, { start, end });
+      return new Response(Readable.toWeb(nodeStream) as ReadableStream, {
+        status: 206,
+        headers: {
+          'Content-Type': contentType,
+          'Content-Length': String(chunkSize),
+          'Content-Range': `bytes ${start}-${end}/${fileSize}`,
+          'Accept-Ranges': 'bytes',
+        },
+      });
+    }
+  }
+
+  const nodeStream = fs.createReadStream(filePath);
+  return new Response(Readable.toWeb(nodeStream) as ReadableStream, {
+    status: 200,
+    headers: {
+      'Content-Type': contentType,
+      'Content-Length': String(fileSize),
+      'Accept-Ranges': 'bytes',
+    },
+  });
+}
 
 function getUnifiedTasks(): DownloadTask[] {
   const combined = [...downloadManager.getTasks(), ...torrentManager.getTasks()];
@@ -187,7 +260,13 @@ function registerIpcHandlers(): void {
       if (path.extname(resolved).toLowerCase() !== '.torrent') {
         throw new Error('Apenas arquivos com extensão .torrent são suportados.');
       }
-      return parseTorrentFileFromDisk(resolved, boostedTrackers);
+      const parsed = parseTorrentFileFromDisk(resolved, boostedTrackers);
+      const enriched = await enrichTorrentMetadata(parsed.name);
+      return {
+        ...parsed,
+        thumbnail: enriched.thumbnail,
+        metadata: enriched.metadata,
+      };
     }
 
     const uri = typeof input.uri === 'string' ? input.uri.trim() : '';
@@ -196,7 +275,13 @@ function registerIpcHandlers(): void {
     }
 
     if (isMagnetLink(uri)) {
-      return parseMagnetUri(uri, boostedTrackers);
+      const parsed = parseMagnetUri(uri, boostedTrackers);
+      const enriched = await enrichTorrentMetadata(parsed.name);
+      return {
+        ...parsed,
+        thumbnail: enriched.thumbnail,
+        metadata: enriched.metadata,
+      };
     }
 
     if (isTorrentUrl(uri)) {
@@ -216,7 +301,13 @@ function registerIpcHandlers(): void {
       if (buffer.byteLength > 15 * 1024 * 1024) {
         throw new Error('Arquivo .torrent remoto excede o limite de 15 MB.');
       }
-      return parseTorrentFileBuffer(buffer, safeTorrentUrl, 'torrent-url', boostedTrackers);
+      const parsed = parseTorrentFileBuffer(buffer, safeTorrentUrl, 'torrent-url', boostedTrackers);
+      const enriched = await enrichTorrentMetadata(parsed.name);
+      return {
+        ...parsed,
+        thumbnail: enriched.thumbnail,
+        metadata: enriched.metadata,
+      };
     }
 
     throw new Error('Formato Torrent não reconhecido. Use um link magnet:? ou arquivo .torrent.');
@@ -367,13 +458,14 @@ app.whenReady().then(() => {
   });
 
   const userDataDir = app.getPath('userData');
+  const thumbnailsDir = path.join(userDataDir, 'thumbnails');
   const defaultDownloadDir = path.join(app.getPath('downloads'), 'Velo');
 
   binaryManager = new BinaryManager(userDataDir);
   store = new AppStore(userDataDir, defaultDownloadDir);
   trackerService = new TrackerService(userDataDir);
   ytdlpService = new YtDlpService(binaryManager);
-  downloadManager = new DownloadManager(binaryManager, store, broadcastDownloads);
+  downloadManager = new DownloadManager(binaryManager, store, userDataDir, broadcastDownloads);
   torrentManager = new TorrentManager(
     binaryManager,
     store,
@@ -381,6 +473,43 @@ app.whenReady().then(() => {
     userDataDir,
     broadcastDownloads
   );
+
+  // Serve strictly scoped local thumbnails & downloaded media for in-app preview
+  protocol.handle('velo-media', (request) => {
+    try {
+      const parsed = new URL(request.url);
+      const resourceType = parsed.hostname; // 'thumb' | 'video'
+      const rawId = decodeURIComponent(parsed.pathname.replace(/^\/+/, ''));
+      if (!rawId || rawId.includes('/') || rawId.includes('\\') || rawId.includes('..')) {
+        return new Response('Forbidden', { status: 403 });
+      }
+
+      if (resourceType === 'thumb') {
+        const safeId = rawId.replace(/[^a-zA-Z0-9_-]/g, '');
+        const thumbPath = path.join(thumbnailsDir, `${safeId}.jpg`);
+        if (!isPathWithinDirectories(thumbPath, [thumbnailsDir]) || !fs.existsSync(thumbPath)) {
+          return new Response('Not Found', { status: 404 });
+        }
+        return createLocalMediaResponse(thumbPath, request);
+      }
+
+      if (resourceType === 'video') {
+        const task = getUnifiedTasks().find((t) => t.id === rawId);
+        if (!task?.outputPath || !fs.existsSync(task.outputPath) || isDangerousExecutable(task.outputPath)) {
+          return new Response('Not Found', { status: 404 });
+        }
+        const resolved = path.resolve(task.outputPath);
+        if (!isPathWithinDirectories(resolved, [store.getSettings().downloadDir, task.outputDir])) {
+          return new Response('Forbidden', { status: 403 });
+        }
+        return createLocalMediaResponse(resolved, request);
+      }
+
+      return new Response('Bad Request', { status: 400 });
+    } catch {
+      return new Response('Internal Error', { status: 500 });
+    }
+  });
 
   registerIpcHandlers();
   createWindow();

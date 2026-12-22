@@ -1,5 +1,6 @@
 import {
   CheckCircle2,
+  Eye,
   Film,
   FolderOpen,
   Music,
@@ -15,10 +16,16 @@ import {
   ArrowUp,
 } from 'lucide-react';
 import type { DownloadTask } from '@shared/types';
-import { formatBytes } from '../utils/format';
+import {
+  formatBytes,
+  formatDuration,
+  formatRuntime,
+  getTaskThumbnailUrl,
+} from '../utils/format';
 
 interface DownloadItemProps {
   task: DownloadTask;
+  onInspect: (task: DownloadTask) => void;
   onPause: (id: string) => void;
   onResume: (id: string) => void;
   onCancel: (id: string) => void;
@@ -28,6 +35,7 @@ interface DownloadItemProps {
 
 export function DownloadItem({
   task,
+  onInspect,
   onPause,
   onResume,
   onCancel,
@@ -35,6 +43,20 @@ export function DownloadItem({
   onRemove,
 }: DownloadItemProps) {
   const isTorrent = task.kind === 'torrent';
+  const thumbUrl = getTaskThumbnailUrl(task);
+  const meta = task.metadata;
+  const displayTitle = meta?.cleanTitle || task.title;
+  const metaSummary = [
+    meta?.year ? String(meta.year) : undefined,
+    meta?.resolution,
+    meta?.sourceTag,
+    meta?.duration
+      ? isTorrent || meta.mediaType === 'movie'
+        ? formatRuntime(meta.duration)
+        : formatDuration(meta.duration)
+      : undefined,
+    !isTorrent ? meta?.director : meta?.genres?.[0],
+  ].filter(Boolean);
   const isActive =
     task.status === 'queued' ||
     task.status === 'starting' ||
@@ -76,16 +98,21 @@ export function DownloadItem({
   return (
     <div className="group rounded-xl bg-[#111114] border border-white/[0.06] hover:border-white/[0.11] p-3 sm:p-3.5 transition-all">
       <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 sm:gap-3.5">
-        {/* Thumbnail / icon */}
-        <div
-          className={`w-12 h-9 sm:w-16 sm:h-11 rounded-lg overflow-hidden border shrink-0 flex items-center justify-center ${
-            isTorrent
-              ? 'bg-emerald-500/10 border-emerald-500/20'
-              : 'bg-zinc-900 border-white/[0.06]'
+        {/* Clickable Thumbnail / Poster for Preview */}
+        <button
+          type="button"
+          onClick={() => onInspect(task)}
+          title="Pré-visualizar e ver metadados"
+          className={`relative rounded-lg overflow-hidden border shrink-0 flex items-center justify-center group/thumb cursor-pointer ${
+            isTorrent && thumbUrl
+              ? 'w-11 h-15 sm:w-12 sm:h-16 bg-zinc-900 border-white/[0.08]'
+              : isTorrent
+                ? 'w-12 h-9 sm:w-16 sm:h-11 bg-emerald-500/10 border-emerald-500/20'
+                : 'w-14 h-10 sm:w-18 sm:h-12 bg-zinc-900 border-white/[0.06]'
           }`}
         >
-          {task.thumbnail ? (
-            <img src={task.thumbnail} alt={task.title} className="w-full h-full object-cover" />
+          {thumbUrl ? (
+            <img src={thumbUrl} alt={displayTitle} className="w-full h-full object-cover" />
           ) : isTorrent ? (
             <Magnet className="w-4 h-4 text-emerald-400" />
           ) : task.mode === 'audio' ? (
@@ -93,12 +120,22 @@ export function DownloadItem({
           ) : (
             <Film className="w-4 h-4 text-zinc-500" />
           )}
-        </div>
+          <span className="absolute inset-0 bg-black/50 opacity-0 group-hover/thumb:opacity-100 transition-opacity flex items-center justify-center">
+            <Eye className="w-3.5 h-3.5 text-white" />
+          </span>
+        </button>
 
         {/* Center details */}
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
-            <h3 className="text-[13px] font-medium text-zinc-100 truncate">{task.title}</h3>
+            <button
+              type="button"
+              onClick={() => onInspect(task)}
+              className="text-[13px] font-medium text-zinc-100 hover:text-white truncate text-left cursor-pointer"
+              title="Clique para pré-visualizar e ver metadados"
+            >
+              {displayTitle}
+            </button>
             <span
               className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-medium ${
                 isTorrent
@@ -109,6 +146,12 @@ export function DownloadItem({
               {isTorrent ? 'TORRENT' : task.formatLabel}
             </span>
           </div>
+
+          {metaSummary.length > 0 && (
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-zinc-400 truncate">
+              {metaSummary.join(' · ')}
+            </div>
+          )}
 
           <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-zinc-500 tabular-nums">
             <span className="inline-flex items-center gap-1">
@@ -202,6 +245,14 @@ export function DownloadItem({
 
         {/* Right actions */}
         <div className="flex items-center gap-1 shrink-0 ml-auto">
+          <button
+            onClick={() => onInspect(task)}
+            title="Pré-visualizar e metadados"
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.08] transition-colors cursor-pointer"
+          >
+            <Eye className="w-3.5 h-3.5" />
+          </button>
+
           {(isActive || isPaused) && (
             <span className="mr-1.5 text-xs font-medium text-zinc-300 tabular-nums w-11 text-right">
               {Math.round(task.progress)}%

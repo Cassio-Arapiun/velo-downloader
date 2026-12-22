@@ -1,5 +1,28 @@
 export type MediaSource = 'yt-dlp' | 'deep-sniffer';
 
+export interface MediaMetadata {
+  description?: string;
+  year?: number;
+  releaseDate?: string;
+  genres?: string[];
+  director?: string;
+  cast?: string;
+  rating?: string;
+  contentRating?: string;
+  mediaType?: 'movie' | 'series' | 'video';
+  seasonEpisode?: string;
+  resolution?: string;
+  videoCodec?: string;
+  audioCodec?: string;
+  sourceTag?: string;
+  duration?: number;
+  viewCount?: number;
+  likeCount?: number;
+  previewVideoUrl?: string;
+  posterUrl?: string;
+  cleanTitle?: string;
+}
+
 export interface MediaFormatOption {
   id: string;
   label: string;
@@ -39,6 +62,7 @@ export interface AnalyzedMedia {
   formats: MediaFormatOption[];
   sniffedStreams?: SniffedStream[];
   requestHeaders?: Record<string, string>;
+  metadata?: MediaMetadata;
 }
 
 export interface TorrentFileEntry {
@@ -62,6 +86,8 @@ export interface AnalyzedTorrent {
   originalTrackersCount: number;
   boostedTrackersCount: number;
   files: TorrentFileEntry[];
+  thumbnail?: string;
+  metadata?: MediaMetadata;
 }
 
 export type DownloadKind = 'video' | 'torrent';
@@ -91,6 +117,7 @@ export interface DownloadRequest {
   headers?: Record<string, string>;
   subtitles?: boolean;
   playlist?: boolean;
+  metadata?: MediaMetadata;
 }
 
 export interface TorrentDownloadRequest {
@@ -102,6 +129,8 @@ export interface TorrentDownloadRequest {
   outputDir?: string;
   selectedFileIndices?: number[];
   prioritizeStreaming?: boolean;
+  thumbnail?: string;
+  metadata?: MediaMetadata;
 }
 
 export interface DownloadTask {
@@ -112,6 +141,7 @@ export interface DownloadTask {
   title: string;
   domain: string;
   thumbnail?: string;
+  localThumbnailPath?: string;
   formatLabel: string;
   formatSpec: string;
   mode: 'video' | 'audio';
@@ -132,6 +162,7 @@ export interface DownloadTask {
   torrentFilePath?: string;
   selectedFileIndices?: number[];
   prioritizeStreaming?: boolean;
+  metadata?: MediaMetadata;
   error?: string;
   createdAt: number;
   completedAt?: number;

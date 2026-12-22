@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react';
 import {
+  Calendar,
+  Check,
   Download,
+  Eye,
   Film,
   FolderOpen,
+  Globe,
   ListVideo,
   Music,
   Radar,
   Subtitles,
   X,
-  Globe,
-  Check,
 } from 'lucide-react';
 import type {
   AnalyzedMedia,
@@ -17,7 +19,7 @@ import type {
   DownloadRequest,
   MediaFormatOption,
 } from '@shared/types';
-import { formatDuration } from '../utils/format';
+import { formatCount, formatDuration } from '../utils/format';
 
 interface MediaPreviewCardProps {
   media: AnalyzedMedia;
@@ -100,6 +102,7 @@ export function MediaPreviewCard({
       headers: targetHeaders,
       subtitles: includeSubtitles && selectedFormat.type === 'video',
       playlist: downloadPlaylist && media.isPlaylist,
+      metadata: media.metadata,
     });
   };
 
@@ -165,7 +168,25 @@ export function MediaPreviewCard({
                 Extração Direta
               </span>
             )}
+            {media.metadata?.viewCount ? (
+              <span className="inline-flex items-center gap-1">
+                <Eye className="w-3 h-3 text-zinc-500" />
+                {formatCount(media.metadata.viewCount)}
+              </span>
+            ) : null}
+            {media.metadata?.releaseDate && (
+              <span className="inline-flex items-center gap-1">
+                <Calendar className="w-3 h-3 text-zinc-500" />
+                {media.metadata.releaseDate}
+              </span>
+            )}
           </div>
+
+          {media.metadata?.description && (
+            <p className="mt-2 text-xs text-zinc-400 leading-relaxed line-clamp-2">
+              {media.metadata.description}
+            </p>
+          )}
         </div>
       </div>
 

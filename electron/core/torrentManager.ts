@@ -5,6 +5,8 @@ import net from 'node:net';
 import path from 'node:path';
 import type { DownloadTask, TorrentDownloadRequest } from '../../shared/types';
 import { BinaryManager } from './binaryManager';
+import { mergeProbedMetadata, probeAndGenerateThumbnail } from './mediaProbe';
+import { enrichTorrentMetadata } from './movieMetadata';
 import { validateSafeExternalUrl } from './security';
 import { AppStore } from './store';
 import { enrichMagnetWithTrackers, isMagnetLink } from './torrentParser';
@@ -101,6 +103,8 @@ export class TorrentManager {
   private startingDaemon: Promise<void> | null = null;
   private pollTimer: NodeJS.Timeout | null = null;
   private readonly aria2DataDir: string;
+  private readonly thumbnailsDir: string;
+  private enrichedTaskIds = new Set<string>();
 
   constructor(
     private readonly binaryManager: BinaryManager,
@@ -110,6 +114,7 @@ export class TorrentManager {
     private readonly onUpdate: () => void
   ) {
     this.aria2DataDir = path.join(userDataDir, 'aria2');
+    this.thumbnailsDir = path.join(userDataDir, 'thumbnails');
     this.tasks = this.store.getDownloads().filter((t) => t.kind === 'torrent');
   }
 
@@ -310,6 +315,7 @@ export class TorrentManager {
       pageUrl: req.uri,
       title: req.title || 'Torrent',
       domain: 'BitTorrent',
+      thumbnail: req.thumbnail,
       formatLabel: 'Torrent',
       formatSpec: 'torrent',
       mode: 'video',
@@ -320,8 +326,13 @@ export class TorrentManager {
       torrentFilePath: req.torrentFilePath,
       selectedFileIndices: req.selectedFileIndices,
       prioritizeStreaming: req.prioritizeStreaming ?? tCfg.prioritizeMovieHeadTail,
+      metadata: req.metadata,
       createdAt: Date.now(),
     };
+
+    if (req.thumbnail) {
+      this.enrichedTaskIds.add(task.id);
+    }
 
     this.tasks.unshift(task);
     this.onUpdate();
@@ -532,6 +543,16 @@ export class TorrentManager {
         if (btName && btName !== task.title) {
           task.title = btName;
           changed = true;
+          if (!task.thumbnail && !this.enrichedTaskIds.has(task.id)) {
+            this.enrichedTaskIds.add(task.id);
+            enrichTorrentMetadata(btName)
+              .then((info) => {
+                if (info.thumbnail && !task.thumbnail) task.thumbnail = info.thumbnail;
+                task.metadata = { ...task.metadata, ...info.metadata };
+                this.onUpdate();
+              })
+              .catch(() => {});
+          }
         }
 
         const total = Number(st.totalLength ?? 0);
@@ -585,7 +606,25 @@ export class TorrentManager {
             task.eta = undefined;
             task.completedAt = Date.now();
             const primaryPath = pickPrimaryMediaOutputPath(st.files);
-            if (primaryPath) task.outputPath = primaryPath;
+            if (primaryPath) {
+              task.outputPath = primaryPath;
+              const needThumb = !task.thumbnail && !task.localThumbnailPath;
+              probeAndGenerateThumbnail(
+                primaryPath,
+                task.id,
+                this.thumbnailsDir,
+                this.binaryManager,
+                needThumb
+              )
+                .then((probed) => {
+                  task.metadata = mergeProbedMetadata(task.metadata, probed);
+                  if (probed.thumbnailPath) {
+                    task.localThumbnailPath = probed.thumbnailPath;
+                  }
+                  this.onUpdate();
+                })
+                .catch(() => {});
+            }
             task.aria2Gid = undefined;
             changed = true;
           }

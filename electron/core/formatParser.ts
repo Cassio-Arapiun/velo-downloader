@@ -1,4 +1,4 @@
-import type { AnalyzedMedia, MediaFormatOption } from '../../shared/types';
+import type { AnalyzedMedia, MediaFormatOption, MediaMetadata } from '../../shared/types';
 import { extractDomain, formatBytes } from './utils';
 
 export interface RawYtDlpFormat {
@@ -28,6 +28,14 @@ export interface RawYtDlpInfo {
   thumbnail?: string;
   thumbnails?: Array<{ url?: string; width?: number; height?: number }>;
   duration?: number;
+  description?: string;
+  upload_date?: string;
+  view_count?: number;
+  like_count?: number;
+  categories?: string[];
+  width?: number;
+  vcodec?: string;
+  acodec?: string;
   _type?: string;
   entries?: unknown[];
   playlist_count?: number;
@@ -187,6 +195,11 @@ export function buildFormatOptions(info: RawYtDlpInfo): MediaFormatOption[] {
   return options;
 }
 
+function formatUploadDate(rawDate?: string): string | undefined {
+  if (!rawDate || !/^\d{8}$/.test(rawDate)) return undefined;
+  return `${rawDate.slice(6, 8)}/${rawDate.slice(4, 6)}/${rawDate.slice(0, 4)}`;
+}
+
 export function parseYtDlpInfo(raw: RawYtDlpInfo, originalUrl: string): AnalyzedMedia {
   const isPlaylist = raw._type === 'playlist' && Array.isArray(raw.entries) && raw.entries.length > 1;
   const webpageUrl = raw.webpage_url || raw.original_url || originalUrl;
@@ -201,6 +214,31 @@ export function parseYtDlpInfo(raw: RawYtDlpInfo, originalUrl: string): Analyzed
     (raw.automatic_captions && Object.keys(raw.automatic_captions).length > 0) ||
     false;
 
+  const formats = buildFormatOptions(raw);
+  const topVideo = formats.find((f) => f.type === 'video' && f.height);
+  const releaseDate = formatUploadDate(raw.upload_date);
+  const year = raw.upload_date && /^\d{8}$/.test(raw.upload_date) ? Number(raw.upload_date.slice(0, 4)) : undefined;
+
+  const metadata: MediaMetadata = {
+    mediaType: 'video',
+    description: raw.description?.trim().slice(0, 600) || undefined,
+    year,
+    releaseDate,
+    genres: Array.isArray(raw.categories) && raw.categories.length > 0 ? raw.categories.slice(0, 3) : undefined,
+    director: raw.uploader || raw.channel || undefined,
+    duration: typeof raw.duration === 'number' ? raw.duration : undefined,
+    viewCount: typeof raw.view_count === 'number' ? raw.view_count : undefined,
+    likeCount: typeof raw.like_count === 'number' ? raw.like_count : undefined,
+    resolution: topVideo?.height
+      ? `${topVideo.height}p${topVideo.fps && topVideo.fps >= 50 ? ` ${topVideo.fps}fps` : ''}`
+      : raw.width && raw.height
+        ? `${raw.width}x${raw.height}`
+        : undefined,
+    videoCodec: raw.vcodec && raw.vcodec !== 'none' ? raw.vcodec.split('.')[0].toUpperCase() : undefined,
+    audioCodec: raw.acodec && raw.acodec !== 'none' ? raw.acodec.split('.')[0].toUpperCase() : undefined,
+    posterUrl: thumbnail,
+  };
+
   return {
     url: webpageUrl,
     source: 'yt-dlp',
@@ -212,6 +250,7 @@ export function parseYtDlpInfo(raw: RawYtDlpInfo, originalUrl: string): Analyzed
     isPlaylist,
     playlistCount: isPlaylist ? raw.playlist_count ?? raw.entries?.length : undefined,
     hasSubtitles,
-    formats: buildFormatOptions(raw),
+    formats,
+    metadata,
   };
 }

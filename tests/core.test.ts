@@ -36,6 +36,8 @@ import {
   validateSafeExternalUrl,
 } from '../electron/core/security';
 import { decodeTorrentBuffer } from '../electron/core/bencode';
+import { parseReleaseName } from '../electron/core/movieMetadata';
+import { parseFfmpegProbeOutput } from '../electron/core/mediaProbe';
 
 describe('utils', () => {
   it('normalizes valid URLs and rejects invalid ones', () => {
@@ -341,5 +343,41 @@ describe('security hardening', () => {
   it('rejects excessively nested bencode payloads to prevent stack overflow', () => {
     const nested = Buffer.from('l'.repeat(80) + 'e'.repeat(80), 'ascii');
     expect(() => decodeTorrentBuffer(nested)).toThrow(/profundidade/i);
+  });
+});
+
+describe('movieMetadata & mediaProbe', () => {
+  it('parses movie and series release names into clean titles and technical specs', () => {
+    const movie = parseReleaseName(
+      'Dune.Part.Two.2024.2160p.WEB-DL.DDP5.1.Atmos.HDR.H265.Dual.Audio-FLUX.mkv'
+    );
+    expect(movie.cleanTitle).toBe('Dune Part Two');
+    expect(movie.year).toBe(2024);
+    expect(movie.mediaType).toBe('movie');
+    expect(movie.resolution).toBe('4K (2160p)');
+    expect(movie.sourceTag).toBe('WEB-DL');
+    expect(movie.videoCodec).toContain('H.265');
+    expect(movie.videoCodec).toContain('HDR');
+    expect(movie.audioCodec).toContain('Dolby Atmos');
+    expect(movie.audioCodec).toContain('Dual Áudio');
+
+    const series = parseReleaseName('Breaking.Bad.S01E01.1080p.BluRay.x264-GROUP');
+    expect(series.cleanTitle).toBe('Breaking Bad');
+    expect(series.mediaType).toBe('series');
+    expect(series.seasonEpisode).toBe('S01E01');
+    expect(series.sourceTag).toBe('Blu-ray');
+  });
+
+  it('extracts duration, resolution, and codecs from FFmpeg probe stderr', () => {
+    const sampleStderr = `
+      Duration: 02:49:04.12, start: 0.000000, bitrate: 8500 kb/s
+      Stream #0:0(eng): Video: h264 (High), yuv420p(progressive), 1920x1080 [SAR 1:1 DAR 16:9], 23.98 fps
+      Stream #0:1(por): Audio: aac (LC), 48000 Hz, 5.1, fltp
+    `;
+    const probed = parseFfmpegProbeOutput(sampleStderr);
+    expect(probed.duration).toBe(2 * 3600 + 49 * 60 + 4);
+    expect(probed.resolution).toBe('1920x1080');
+    expect(probed.videoCodec).toBe('H264');
+    expect(probed.audioCodec).toBe('AAC');
   });
 });
