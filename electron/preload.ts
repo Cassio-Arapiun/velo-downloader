@@ -63,6 +63,8 @@ const api: VeloAPI = {
   pickDownloadFolder: () => ipcRenderer.invoke('dialog:pick-folder'),
   openFile: (filePath: string) => ipcRenderer.invoke('shell:open-file', filePath),
   showInFolder: (filePath: string) => ipcRenderer.invoke('shell:show-in-folder', filePath),
+  openExternalLink: (url: string) => ipcRenderer.invoke('shell:open-external', url),
+  getAppVersion: () => ipcRenderer.invoke('app:version'),
   readClipboardText: () => ipcRenderer.invoke('clipboard:read-text'),
 };
 

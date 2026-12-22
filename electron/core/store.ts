@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AppSettings, DownloadTask, TorrentSettings } from '../../shared/types';
+import { validateCookiesBrowser } from './security';
+
+const ALLOWED_DEFAULT_QUALITIES = new Set(['best', '1080', '720', 'audio']);
 
 interface PersistedState {
   settings: AppSettings;
@@ -47,9 +50,18 @@ export class AppStore {
       const parsed = JSON.parse(raw) as Partial<PersistedState>;
 
       if (parsed.settings) {
+        const safeQuality = ALLOWED_DEFAULT_QUALITIES.has(parsed.settings.defaultQuality)
+          ? parsed.settings.defaultQuality
+          : defaults.defaultQuality;
         this.state.settings = {
           ...defaults,
           ...parsed.settings,
+          downloadDir:
+            typeof parsed.settings.downloadDir === 'string' && parsed.settings.downloadDir.trim()
+              ? parsed.settings.downloadDir.trim()
+              : defaults.downloadDir,
+          defaultQuality: safeQuality,
+          cookiesBrowser: validateCookiesBrowser(parsed.settings.cookiesBrowser),
           maxConcurrent: Math.min(5, Math.max(1, Number(parsed.settings.maxConcurrent) || 2)),
           torrent: {
             ...DEFAULT_TORRENT_SETTINGS,

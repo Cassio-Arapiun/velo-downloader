@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="24" y1="20" x2="232" y2="236" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#18181F"/>
+      <stop offset="55%" stop-color="#0D0E14"/>
+      <stop offset="100%" stop-color="#090B10"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="60" y1="48" x2="200" y2="208" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#818CF8"/>
+      <stop offset="55%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#34D399"/>
+    </linearGradient>
+    <linearGradient id="stroke" x1="24" y1="20" x2="232" y2="236" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#34D399" stop-opacity="0.28"/>
+    </linearGradient>
+  </defs>
+  <rect x="14" y="14" width="228" height="228" rx="56" fill="url(#bg)" stroke="url(#stroke)" stroke-width="4"/>
+  <!-- Stylized V + Download Arrow -->
+  <path d="M72 78L128 166L184 78" stroke="url(#accent)" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M128 58V146" stroke="#FAFAFA" stroke-width="18" stroke-linecap="round"/>
+  <path d="M84 196H172" stroke="#FAFAFA" stroke-opacity="0.9" stroke-width="14" stroke-linecap="round"/>
+</svg>

@@ -21,6 +21,14 @@ const DESKTOP_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36';
 
 export const INTERACTIVE_SESSION_PARTITION = 'persist:velo-interactive';
+const MAX_INTERCEPTED_CANDIDATES = 600;
+
+function pushBoundedCandidate(list: InterceptedCandidate[], item: InterceptedCandidate): void {
+  if (list.length >= MAX_INTERCEPTED_CANDIDATES) {
+    list.shift();
+  }
+  list.push(item);
+}
 
 interface DomInspectionResult {
   title: string;
@@ -284,7 +292,7 @@ export async function deepSniffPage(rawUrl: string): Promise<AnalyzedMedia> {
     }
     requestHeadersMap.set(details.url, cleanHeaders);
 
-    candidates.push({
+    pushBoundedCandidate(candidates, {
       url: details.url,
       headers: cleanHeaders,
     });
@@ -316,7 +324,7 @@ export async function deepSniffPage(rawUrl: string): Promise<AnalyzedMedia> {
       'User-Agent': DESKTOP_USER_AGENT,
     };
 
-    candidates.push({
+    pushBoundedCandidate(candidates, {
       url: details.url,
       mimeType,
       contentLength,
@@ -395,7 +403,10 @@ export class InteractiveCaptureManager {
   private lastEmit = 0;
   private domPollTimer: NodeJS.Timeout | null = null;
 
-  constructor(private readonly onUpdate: (update: InteractiveCaptureUpdate) => void) {}
+  constructor(
+    private readonly onUpdate: (update: InteractiveCaptureUpdate) => void,
+    private readonly iconPath?: string
+  ) {}
 
   private getStreams(): SniffedStream[] {
     return deduplicateAndRankStreams(this.candidates);
@@ -467,14 +478,11 @@ export class InteractiveCaptureManager {
       }
       this.requestHeadersMap.set(details.url, cleanHeaders);
 
-      const prevCount = this.candidates.length;
-      this.candidates.push({
+      pushBoundedCandidate(this.candidates, {
         url: details.url,
         headers: cleanHeaders,
       });
-      if (this.candidates.length !== prevCount) {
-        this.emit();
-      }
+      this.emit();
 
       callback({ requestHeaders: details.requestHeaders });
     });
@@ -503,7 +511,7 @@ export class InteractiveCaptureManager {
         'User-Agent': DESKTOP_USER_AGENT,
       };
 
-      this.candidates.push({
+      pushBoundedCandidate(this.candidates, {
         url: details.url,
         mimeType,
         contentLength,
@@ -519,6 +527,7 @@ export class InteractiveCaptureManager {
       height: 760,
       minWidth: 640,
       minHeight: 480,
+      icon: this.iconPath,
       title: 'Velo Captura · Faça login (se necessário) e dê Play no vídeo',
       autoHideMenuBar: true,
       backgroundColor: '#09090B',

@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import {
   Clipboard,
   Loader2,
@@ -43,6 +43,18 @@ export function UrlInputBar({
 }: UrlInputBarProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const torrentDetected = isTorrentText(url);
+
+  useEffect(() => {
+    const handleFocusShortcut = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        inputRef.current?.focus();
+        inputRef.current?.select();
+      }
+    };
+    window.addEventListener('keydown', handleFocusShortcut);
+    return () => window.removeEventListener('keydown', handleFocusShortcut);
+  }, []);
 
   const handlePaste = async () => {
     try {

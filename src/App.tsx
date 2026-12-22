@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Globe, Layers, Loader2, Magnet, MonitorPlay, Radar, Trash2, X } from 'lucide-react';
+import { CheckCircle2, Globe, Layers, Loader2, Magnet, MonitorPlay, Radar, Trash2, X } from 'lucide-react';
 import type {
   AnalyzedMedia,
   AnalyzedTorrent,
@@ -10,13 +10,14 @@ import type {
   InteractiveCaptureUpdate,
   TorrentDownloadRequest,
 } from '@shared/types';
-import { TitleBar } from './components/TitleBar';
+import { TitleBar, type AppView } from './components/TitleBar';
 import { UrlInputBar } from './components/UrlInputBar';
 import { MediaPreviewCard } from './components/MediaPreviewCard';
 import { TorrentPreviewCard } from './components/TorrentPreviewCard';
 import { DownloadItem } from './components/DownloadItem';
 import { MediaDetailsModal } from './components/MediaDetailsModal';
 import { SettingsModal } from './components/SettingsModal';
+import { CreditsView } from './components/CreditsView';
 
 type FilterTab = 'all' | 'active' | 'torrents' | 'completed';
 
@@ -31,6 +32,9 @@ function cleanIpcError(err: unknown): string {
 }
 
 export default function App() {
+  const [activeView, setActiveView] = useState<AppView>('home');
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [url, setUrl] = useState('');
   const [deepSniffMode, setDeepSniffMode] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
@@ -48,6 +52,12 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [inspectTaskId, setInspectTaskId] = useState<string | null>(null);
   const [filterTab, setFilterTab] = useState<FilterTab>('all');
+
+  const showToast = (message: string) => {
+    setToast(message);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 2600);
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -73,12 +83,24 @@ export default function App() {
       setInteractiveState(update.active || update.streams.length > 0 ? update : null);
     });
 
+    // Global shortcuts: Ctrl+, opens settings; Ctrl+K switches to home
+    const handleGlobalKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === ',') {
+        e.preventDefault();
+        setSettingsOpen((v) => !v);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        setActiveView('home');
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKey);
+
     // Global paste shortcut for URLs and Magnet links
     const handleGlobalPaste = (e: ClipboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
       const text = e.clipboardData?.getData('text')?.trim();
       if (text && (/^https?:\/\//i.test(text) || /^magnet:\?/i.test(text))) {
+        setActiveView('home');
         setUrl(text);
         setAnalyzeError(null);
       }
@@ -90,6 +112,7 @@ export default function App() {
       unsubDownloads();
       unsubEngine();
       unsubInteractive();
+      window.removeEventListener('keydown', handleGlobalKey);
       window.removeEventListener('paste', handleGlobalPaste);
     };
   }, []);
@@ -176,6 +199,7 @@ export default function App() {
   const handlePickTorrentFile = async () => {
     const filePath = await window.velo.pickTorrentFile();
     if (filePath) {
+      setActiveView('home');
       await analyzeTorrentFile(filePath);
     }
   };
@@ -185,12 +209,14 @@ export default function App() {
     setPreview(null);
     setUrl('');
     setDeepSniffMode(false);
+    showToast('Download adicionado à fila.');
   };
 
   const handleStartTorrentDownload = async (request: TorrentDownloadRequest) => {
     await window.velo.startTorrentDownload(request);
     setTorrentPreview(null);
     setUrl('');
+    showToast('Download Torrent iniciado com trackers otimizados.');
   };
 
   const handleUpdateSettings = async (partial: Partial<AppSettings>) => {
@@ -201,12 +227,14 @@ export default function App() {
   const handleUpdateEngine = async () => {
     const updated = await window.velo.updateEngine();
     setEngineStatus(updated);
+    showToast('Motores atualizados.');
   };
 
   const handleRefreshTrackers = async () => {
-    await window.velo.refreshTrackers();
+    const res = await window.velo.refreshTrackers();
     const updated = await window.velo.getSettings();
     setSettings(updated);
+    showToast(`${res.count} trackers públicos atualizados.`);
   };
 
   // Drag & drop support for .torrent files without overlay flicker
@@ -242,6 +270,7 @@ export default function App() {
     }
     const filePath = window.velo.getDroppedFilePath(torrentFile);
     if (filePath) {
+      setActiveView('home');
       await analyzeTorrentFile(filePath);
     }
   };
@@ -306,7 +335,13 @@ export default function App() {
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      <TitleBar engineStatus={engineStatus} onOpenSettings={() => setSettingsOpen(true)} />
+      <TitleBar
+        activeView={activeView}
+        onChangeView={setActiveView}
+        activeDownloadsCount={activeCount}
+        engineStatus={engineStatus}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
 
       {/* Drag & drop overlay */}
       {draggingTorrent && (
@@ -324,6 +359,11 @@ export default function App() {
       )}
 
       <main className="flex-1 overflow-y-auto">
+        {activeView === 'credits' ? (
+          <div className="max-w-3xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+            <CreditsView engineStatus={engineStatus} />
+          </div>
+        ) : (
         <div
           className={`max-w-3xl mx-auto px-4 sm:px-6 transition-all duration-300 ${
             isEmptyHome ? 'min-h-full flex flex-col justify-center py-10 sm:py-12' : 'py-5 sm:py-7'
@@ -521,7 +561,10 @@ export default function App() {
                     d.status === 'completed' || d.status === 'cancelled' || d.status === 'error'
                 ) && (
                   <button
-                    onClick={() => window.velo.clearCompleted()}
+                    onClick={async () => {
+                      await window.velo.clearCompleted();
+                      showToast('Histórico limpo.');
+                    }}
                     className="text-[11px] text-zinc-500 hover:text-zinc-300 transition-colors flex items-center gap-1 cursor-pointer"
                   >
                     <Trash2 className="w-3 h-3" />
@@ -553,7 +596,16 @@ export default function App() {
             </section>
           )}
         </div>
+        )}
       </main>
+
+      {/* Subtle feedback toast */}
+      {toast && (
+        <div className="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-xl bg-[#18181F] border border-white/[0.12] shadow-2xl text-xs text-zinc-100 flex items-center gap-2 pointer-events-none">
+          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          <span>{toast}</span>
+        </div>
+      )}
 
       {inspectedTask && (
         <MediaDetailsModal task={inspectedTask} onClose={() => setInspectTaskId(null)} />

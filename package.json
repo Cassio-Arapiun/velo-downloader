@@ -43,13 +43,16 @@
     "files": [
       "dist/**/*",
       "dist-electron/**/*",
+      "build/icon.ico",
+      "build/icon.png",
       "package.json"
     ],
     "asarUnpack": [
       "node_modules/ffmpeg-static/**/*"
     ],
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "icon": "build/icon.ico"
     }
   },
   "allowScripts": {

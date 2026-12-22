@@ -18,6 +18,7 @@ import {
   isDangerousExecutable,
   isPathWithinDirectories,
   validateSafeExternalUrl,
+  validateTrustedExternalLink,
 } from './core/security';
 import { AppStore } from './core/store';
 import { TorrentManager } from './core/torrentManager';
@@ -33,6 +34,7 @@ import { YtDlpService } from './core/ytdlpService';
 import { deepSniffPage, InteractiveCaptureManager } from './sniffer';
 
 let mainWindow: BrowserWindow | null = null;
+let splashWindow: BrowserWindow | null = null;
 let binaryManager: BinaryManager;
 let store: AppStore;
 let trackerService: TrackerService;
@@ -40,6 +42,37 @@ let ytdlpService: YtDlpService;
 let downloadManager: DownloadManager;
 let torrentManager: TorrentManager;
 let interactiveCapture: InteractiveCaptureManager;
+
+function resolveAppIconPath(): string | undefined {
+  const candidates =
+    process.platform === 'win32'
+      ? [
+          path.join(__dirname, '../build/icon.ico'),
+          path.join(__dirname, '../build/icon.png'),
+          path.join(__dirname, '../dist/icon.png'),
+        ]
+      : [
+          path.join(__dirname, '../build/icon.png'),
+          path.join(__dirname, '../dist/icon.png'),
+        ];
+
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return undefined;
+}
+
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+}
 
 // Register privileged custom protocol for safe local preview & generated thumbnails
 protocol.registerSchemesAsPrivileged([
@@ -166,9 +199,39 @@ async function refineSniffedMedia(sniffed: AnalyzedMedia): Promise<AnalyzedMedia
   return sniffed;
 }
 
-function createWindow(): void {
+function createSplashWindow(iconPath?: string): void {
+  splashWindow = new BrowserWindow({
+    width: 420,
+    height: 280,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    center: true,
+    alwaysOnTop: true,
+    show: false,
+    icon: iconPath,
+    webPreferences: {
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+
+  splashWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  splashWindow.once('ready-to-show', () => {
+    splashWindow?.show();
+  });
+  splashWindow.loadFile(path.join(__dirname, 'splash.html')).catch(() => {});
+  splashWindow.on('closed', () => {
+    splashWindow = null;
+  });
+}
+
+function createWindow(iconPath?: string): void {
+  const splashShownAt = Date.now();
+
   mainWindow = new BrowserWindow({
-    width: 1000,
+    width: 1020,
     height: 740,
     minWidth: 460,
     minHeight: 520,
@@ -176,6 +239,7 @@ function createWindow(): void {
     frame: false,
     titleBarStyle: 'hidden',
     show: false,
+    icon: iconPath,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -198,7 +262,17 @@ function createWindow(): void {
   });
 
   mainWindow.once('ready-to-show', () => {
-    mainWindow?.show();
+    const elapsed = Date.now() - splashShownAt;
+    const remaining = Math.max(0, 850 - elapsed);
+    setTimeout(() => {
+      if (splashWindow && !splashWindow.isDestroyed()) {
+        splashWindow.close();
+      }
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.show();
+        mainWindow.focus();
+      }
+    }, remaining);
   });
 
   const devUrl = process.env.VITE_DEV_SERVER_URL;
@@ -394,10 +468,16 @@ function registerIpcHandlers(): void {
   });
 
   // Downloads (Unified Video + Torrent)
-  ipcMain.handle('downloads:start', (_event, request: DownloadRequest) =>
-    downloadManager.enqueue(request)
-  );
+  ipcMain.handle('downloads:start', (_event, request: DownloadRequest) => {
+    if (!request || typeof request !== 'object' || typeof request.url !== 'string') {
+      throw new Error('Solicitação de download inválida.');
+    }
+    return downloadManager.enqueue(request);
+  });
   ipcMain.handle('downloads:start-torrent', async (_event, request: TorrentDownloadRequest) => {
+    if (!request || typeof request !== 'object' || typeof request.uri !== 'string') {
+      throw new Error('Solicitação de download Torrent inválida.');
+    }
     if (!binaryManager.isAria2Installed()) {
       await binaryManager.ensureAria2(broadcastEngineStatus);
     }
@@ -504,10 +584,20 @@ function registerIpcHandlers(): void {
     }
     shell.showItemInFolder(resolved);
   });
+  ipcMain.handle('shell:open-external', async (_event, rawUrl: string) => {
+    const safeUrl = validateTrustedExternalLink(rawUrl);
+    await shell.openExternal(safeUrl);
+  });
+  ipcMain.handle('app:version', () => app.getVersion());
   ipcMain.handle('clipboard:read-text', () => clipboard.readText());
 }
 
 app.whenReady().then(() => {
+  if (!gotSingleInstanceLock) return;
+
+  const iconPath = resolveAppIconPath();
+  createSplashWindow(iconPath);
+
   // Deny browser permissions (camera, mic, geolocation, notifications) by default
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => {
     callback(false);
@@ -529,7 +619,7 @@ app.whenReady().then(() => {
     userDataDir,
     broadcastDownloads
   );
-  interactiveCapture = new InteractiveCaptureManager(broadcastInteractiveUpdate);
+  interactiveCapture = new InteractiveCaptureManager(broadcastInteractiveUpdate, iconPath);
 
   // Serve strictly scoped local thumbnails & downloaded media for in-app preview
   protocol.handle('velo-media', (request) => {
@@ -569,7 +659,7 @@ app.whenReady().then(() => {
   });
 
   registerIpcHandlers();
-  createWindow();
+  createWindow(iconPath);
 
   // Warm up yt-dlp + aria2c engines and fresh public trackers in background
   binaryManager.ensureAllEngines(broadcastEngineStatus).catch(() => {

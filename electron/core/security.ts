@@ -182,3 +182,29 @@ export function validateFormatSpec(spec: unknown): string {
   }
   return trimmed;
 }
+
+const TRUSTED_EXTERNAL_LINK_HOSTS = new Set([
+  'github.com',
+  'www.electronjs.org',
+  'electronjs.org',
+  'react.dev',
+  'ffmpeg.org',
+  'aria2.github.io',
+  'lucide.dev',
+  'tailwindcss.com',
+  'vite.dev',
+]);
+
+export function validateTrustedExternalLink(rawUrl: string): string {
+  if (typeof rawUrl !== 'string' || rawUrl.length > 512) {
+    throw new Error('Link externo inválido.');
+  }
+  const parsed = new URL(rawUrl.trim());
+  if (parsed.protocol !== 'https:') {
+    throw new Error('Apenas links HTTPS são permitidos.');
+  }
+  if (!TRUSTED_EXTERNAL_LINK_HOSTS.has(parsed.hostname.toLowerCase())) {
+    throw new Error(`Domínio externo não autorizado: ${parsed.hostname}`);
+  }
+  return parsed.toString();
+}

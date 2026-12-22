@@ -1,4 +1,5 @@
 import { build } from 'esbuild';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -26,5 +27,10 @@ await Promise.all([
     outfile: path.join(rootDir, 'dist-electron/preload.cjs'),
   }),
 ]);
+
+fs.copyFileSync(
+  path.join(rootDir, 'electron/splash.html'),
+  path.join(rootDir, 'dist-electron/splash.html')
+);
 
 console.log('Electron main and preload built successfully.');

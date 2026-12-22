@@ -35,7 +35,10 @@ import {
   validateCookiesBrowser,
   validateFormatSpec,
   validateSafeExternalUrl,
+  validateTrustedExternalLink,
 } from '../electron/core/security';
+import { BinaryManager } from '../electron/core/binaryManager';
+import { DownloadManager } from '../electron/core/downloadManager';
 import { decodeTorrentBuffer } from '../electron/core/bencode';
 import { parseReleaseName } from '../electron/core/movieMetadata';
 import { parseFfmpegProbeOutput } from '../electron/core/mediaProbe';
@@ -370,6 +373,96 @@ describe('security hardening', () => {
   it('rejects excessively nested bencode payloads to prevent stack overflow', () => {
     const nested = Buffer.from('l'.repeat(80) + 'e'.repeat(80), 'ascii');
     expect(() => decodeTorrentBuffer(nested)).toThrow(/profundidade/i);
+  });
+
+  it('restricts external credit links to trusted HTTPS domains', () => {
+    expect(validateTrustedExternalLink('https://github.com/Cassio-Arapiun/velo-downloader')).toBe(
+      'https://github.com/Cassio-Arapiun/velo-downloader'
+    );
+    expect(() => validateTrustedExternalLink('http://github.com/Cassio-Arapiun')).toThrow();
+    expect(() => validateTrustedExternalLink('file:///C:/Windows/System32/cmd.exe')).toThrow();
+    expect(() => validateTrustedExternalLink('https://evil.example.com/phish')).toThrow();
+  });
+
+  it('sanitizes tampered or corrupted persisted settings cleanly', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'velo-corrupt-'));
+    try {
+      fs.writeFileSync(
+        path.join(tmpDir, 'velo-state.json'),
+        JSON.stringify({
+          settings: {
+            downloadDir: '   ',
+            maxConcurrent: 999,
+            defaultQuality: 'hacked',
+            cookiesBrowser: 'chrome --evil',
+          },
+          downloads: [],
+        })
+      );
+      const store = new AppStore(tmpDir, 'C:\\Safe\\Velo');
+      const s = store.getSettings();
+      expect(s.downloadDir).toBe('C:\\Safe\\Velo');
+      expect(s.maxConcurrent).toBe(5);
+      expect(s.defaultQuality).toBe('best');
+      expect(s.cookiesBrowser).toBe('none');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('DownloadManager & packaging assets', () => {
+  it('enforces SSRF checks on enqueue and manages task cancellation/cleanup', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'velo-dm-'));
+    try {
+      const bm = new BinaryManager(tmpDir);
+      const store = new AppStore(tmpDir, path.join(tmpDir, 'dl'));
+      const dm = new DownloadManager(bm, store, tmpDir, () => {});
+
+      expect(() =>
+        dm.enqueue({
+          url: 'http://127.0.0.1:8080/secret.mp4',
+          pageUrl: 'http://127.0.0.1:8080/',
+          title: 'Local',
+          domain: '127.0.0.1',
+          formatLabel: 'MP4',
+          formatSpec: 'best',
+          mode: 'video',
+        })
+      ).toThrow();
+
+      // Enqueue valid external URL when yt-dlp is not installed -> fails gracefully with status=error
+      const task = dm.enqueue({
+        url: 'https://example.com/video.mp4',
+        pageUrl: 'https://example.com',
+        title: 'Test Video',
+        domain: 'example.com',
+        formatLabel: 'MP4',
+        formatSpec: 'best',
+        mode: 'video',
+      });
+      expect(dm.hasTask(task.id)).toBe(true);
+      dm.clearCompleted();
+      expect(dm.getTasks()).toHaveLength(0);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('ships valid app icon assets and splash screen', () => {
+    const icoPath = path.resolve('build/icon.ico');
+    const pngPath = path.resolve('build/icon.png');
+    const splashPath = path.resolve('electron/splash.html');
+
+    expect(fs.existsSync(icoPath)).toBe(true);
+    expect(fs.existsSync(pngPath)).toBe(true);
+    expect(fs.existsSync(splashPath)).toBe(true);
+
+    const icoHeader = fs.readFileSync(icoPath).subarray(0, 4);
+    expect(Array.from(icoHeader)).toEqual([0, 0, 1, 0]);
+
+    const pngHeader = fs.readFileSync(pngPath).subarray(0, 4);
+    expect(Array.from(pngHeader)).toEqual([0x89, 0x50, 0x4e, 0x47]);
   });
 });
 

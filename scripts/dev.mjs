@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer } from 'vite';
 import { context } from 'esbuild';
@@ -38,6 +39,10 @@ const [mainCtx, preloadCtx] = await Promise.all([
 ]);
 
 await Promise.all([mainCtx.rebuild(), preloadCtx.rebuild()]);
+fs.copyFileSync(
+  path.join(rootDir, 'electron/splash.html'),
+  path.join(rootDir, 'dist-electron/splash.html')
+);
 await Promise.all([mainCtx.watch(), preloadCtx.watch()]);
 
 const require = createRequire(import.meta.url);

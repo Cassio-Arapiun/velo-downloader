@@ -259,5 +259,7 @@ export interface VeloAPI {
   pickDownloadFolder: () => Promise<string | null>;
   openFile: (filePath: string) => Promise<void>;
   showInFolder: (filePath: string) => Promise<void>;
+  openExternalLink: (url: string) => Promise<void>;
+  getAppVersion: () => Promise<string>;
   readClipboardText: () => Promise<string>;
 }

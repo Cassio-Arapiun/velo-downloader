@@ -20,12 +20,15 @@ Software desktop moderno, minimalista e funcional para baixar vídeos de qualque
     - Filtro inteligente **Filme + Legendas** para selecionar automaticamente o vídeo principal e legendas ignorando `Sample` e arquivos extras.
 - **Processamento de Mídia**: `ffmpeg-static` embutido para mesclagem automática em MP4 e extração de áudio MP3/M4A.
 
-## Segurança
+- **Segurança & Privacidade**:
+  - **Isolamento Electron**: `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, CSP restritivo, bloqueio de popups/navegação externa, instância única (`requestSingleInstanceLock`) e negação padrão de permissões de navegador.
+  - **Proteção SSRF e Argument Injection**: validação estrita de URLs externas (bloqueio de `localhost`, loopback e redes privadas), allowlists para flags do `yt-dlp` e links externos, sanitização CRLF de headers e `--` antes de URLs.
+  - **Proteção contra executáveis em Torrents**: `openFile` verifica escopo de pasta permitida e nunca executa binários/scripts (`.exe`, `.bat`, `.ps1`, `.vbs`, etc.), abrindo apenas o diretório no Explorer.
+  - **Integridade e Segredos**: verificação SHA-256 do `yt-dlp` contra `SHA2-256SUMS` oficial, extração de binários sem interpolação de shell e `rpc-secret` do `aria2c` mantido em arquivo restrito (`0600`) fora dos argumentos de processo.
 
-- **Isolamento Electron**: `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, CSP restritivo, bloqueio de popups/navegação externa e negação padrão de permissões de navegador.
-- **Proteção SSRF e Argument Injection**: validação estrita de URLs externas (bloqueio de `localhost`, loopback e redes privadas), allowlists para flags do `yt-dlp`, sanitização CRLF de headers e `--` antes de URLs.
-- **Proteção contra executáveis em Torrents**: `openFile` verifica escopo de pasta permitida e nunca executa binários/scripts (`.exe`, `.bat`, `.ps1`, `.vbs`, etc.), abrindo apenas o diretório no Explorer.
-- **Integridade e Segredos**: verificação SHA-256 do `yt-dlp` contra `SHA2-256SUMS` oficial, extração de binários sem interpolação de shell e `rpc-secret` do `aria2c` mantido em arquivo restrito (`0600`) fora dos argumentos de processo.
+## Créditos
+
+Desenvolvido por **Cássio Arapiun** ([@Cassio-Arapiun](https://github.com/Cassio-Arapiun)) com apoio dos projetos open source **Electron**, **React**, **Vite**, **Tailwind CSS**, **yt-dlp**, **aria2**, **FFmpeg**, **Lucide Icons** e **ngosang/trackerslist**.
 
 ## Como executar
 
