@@ -40,12 +40,20 @@ export interface MediaFormatOption {
 export interface SniffedStream {
   id: string;
   url: string;
-  kind: 'hls' | 'dash' | 'direct';
+  kind: 'hls' | 'dash' | 'direct' | 'embed';
   mimeType?: string;
   contentLength?: number;
   label: string;
   headers: Record<string, string>;
   score: number;
+}
+
+export interface InteractiveCaptureUpdate {
+  active: boolean;
+  pageUrl: string;
+  pageTitle?: string;
+  streams: SniffedStream[];
+  drmDetected: boolean;
 }
 
 export interface AnalyzedMedia {
@@ -223,6 +231,11 @@ export interface VeloAPI {
 
   // Analysis (Video & Torrent)
   analyzeUrl: (url: string, options?: { forceDeepSniff?: boolean }) => Promise<AnalyzedMedia>;
+  startInteractiveCapture: (url: string) => Promise<void>;
+  finishInteractiveCapture: (selectedStreamId?: string) => Promise<AnalyzedMedia | null>;
+  cancelInteractiveCapture: () => Promise<void>;
+  clearBrowserSession: () => Promise<void>;
+  onInteractiveCaptureUpdate: (cb: (update: InteractiveCaptureUpdate) => void) => () => void;
   analyzeTorrent: (input: { uri?: string; filePath?: string }) => Promise<AnalyzedTorrent>;
   pickTorrentFile: () => Promise<string | null>;
   getDroppedFilePath: (file: File) => string;

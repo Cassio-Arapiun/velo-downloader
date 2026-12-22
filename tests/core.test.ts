@@ -14,6 +14,7 @@ import { parseYtDlpLine } from '../electron/core/progressParser';
 import {
   classifyMediaCandidate,
   deduplicateAndRankStreams,
+  isDrmLicenseRequest,
 } from '../electron/core/snifferParser';
 import { AppStore } from '../electron/core/store';
 import {
@@ -164,6 +165,32 @@ describe('snifferParser', () => {
     expect(
       classifyMediaCandidate({ url: 'blob:https://example.com/123', headers: {} })
     ).toBeNull();
+  });
+
+  it('detects embedded Vimeo/Wistia players and flags DRM license requests without classifying them as video', () => {
+    expect(isDrmLicenseRequest('https://license.widevine.example.com/license')).toBe(true);
+    expect(
+      classifyMediaCandidate({
+        url: 'https://license.widevine.example.com/license',
+        mimeType: 'application/octet-stream',
+        headers: {},
+      })
+    ).toBeNull();
+
+    const ranked = deduplicateAndRankStreams([
+      {
+        url: 'https://player.vimeo.com/video/987654321?h=abcdef',
+        headers: { Referer: 'https://portal.example.com/aula/1' },
+      },
+      {
+        url: 'https://cdn.example.com/hls/master.m3u8',
+        mimeType: 'application/vnd.apple.mpegurl',
+        headers: {},
+      },
+    ]);
+    expect(ranked[0].kind).toBe('embed');
+    expect(ranked[0].label).toContain('Vimeo');
+    expect(ranked[1].kind).toBe('hls');
   });
 });
 

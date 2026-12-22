@@ -44,6 +44,37 @@ const AD_OR_TRACKER_PATTERNS = [
   /storyboard/i,
 ];
 
+const DRM_SIGNAL_PATTERNS = [
+  /widevine/i,
+  /playready/i,
+  /fairplay/i,
+  /\/license(\?|$|\/)/i,
+  /drm[-_.]?license/i,
+  /cwip-shaka-proxy/i,
+  /vudrm/i,
+  /ezdrm/i,
+  /pallycon/i,
+  /axinom/i,
+  /drmtoday/i,
+];
+
+const EMBED_PLAYER_PATTERNS: Array<{ rx: RegExp; label: string; score: number }> = [
+  { rx: /^https?:\/\/player\.vimeo\.com\/video\/\d+/i, label: 'Player Vimeo Embutido', score: 140 },
+  { rx: /^https?:\/\/(?:www\.)?youtube(?:-nocookie)?\.com\/embed\/[a-zA-Z0-9_-]{6,}/i, label: 'Player YouTube Embutido', score: 138 },
+  { rx: /^https?:\/\/fast\.wistia\.(?:net|com)\/embed\/(?:iframe|medias)\/[a-zA-Z0-9]+/i, label: 'Player Wistia Embutido', score: 136 },
+  { rx: /^https?:\/\/iframe\.mediadelivery\.net\/(?:embed|play)\//i, label: 'Player Bunny Stream', score: 134 },
+  { rx: /^https?:\/\/(?:www\.)?loom\.com\/embed\/[a-zA-Z0-9]+/i, label: 'Player Loom Embutido', score: 134 },
+  { rx: /^https?:\/\/(?:www\.)?dailymotion\.com\/embed\/video\/[a-zA-Z0-9]+/i, label: 'Player Dailymotion', score: 130 },
+];
+
+export function isDrmLicenseRequest(url: string, mimeType = ''): boolean {
+  const lowerMime = mimeType.toLowerCase();
+  if (lowerMime.includes('application/octet-stream') && /license|drm|widevine|fairplay/i.test(url)) {
+    return true;
+  }
+  return DRM_SIGNAL_PATTERNS.some((rx) => rx.test(url));
+}
+
 function getPathWithoutQuery(url: string): string {
   try {
     return new URL(url).pathname.toLowerCase();
@@ -60,8 +91,22 @@ export function classifyMediaCandidate(
     return null;
   }
 
-  if (AD_OR_TRACKER_PATTERNS.some((rx) => rx.test(url))) {
+  if (AD_OR_TRACKER_PATTERNS.some((rx) => rx.test(url)) || isDrmLicenseRequest(url, mimeType)) {
     return null;
+  }
+
+  // 0. Known embedded video player iframes (e.g. private Vimeo / Wistia / YouTube inside courses)
+  for (const embed of EMBED_PLAYER_PATTERNS) {
+    if (embed.rx.test(url)) {
+      return {
+        url,
+        kind: 'embed',
+        mimeType: 'text/html',
+        label: embed.label,
+        headers,
+        score: embed.score,
+      };
+    }
   }
 
   const pathname = getPathWithoutQuery(url);
@@ -177,7 +222,7 @@ export function deduplicateAndRankStreams(candidates: InterceptedCandidate[]): S
 
   return Array.from(byUrl.values())
     .sort((a, b) => b.score - a.score)
-    .slice(0, 10)
+    .slice(0, 12)
     .map((item, idx) => ({
       ...item,
       id: `stream-${idx + 1}`,

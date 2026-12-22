@@ -21,6 +21,7 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const [updatingEngine, setUpdatingEngine] = useState(false);
   const [refreshingTrackers, setRefreshingTrackers] = useState(false);
+  const [clearedSession, setClearedSession] = useState(false);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -282,6 +283,26 @@ export function SettingsModal({
                 className="w-4 h-4 accent-indigo-500 rounded cursor-pointer"
               />
             </label>
+
+            <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#0D0D10] border border-white/[0.06]">
+              <div>
+                <p className="text-xs font-medium text-zinc-200">Sessão do Modo Interativo</p>
+                <p className="text-[11px] text-zinc-500 mt-0.5">
+                  Remove cookies e logins salvos no navegador interno de captura.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  await window.velo.clearBrowserSession();
+                  setClearedSession(true);
+                  setTimeout(() => setClearedSession(false), 2500);
+                }}
+                className="h-8 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.11] text-xs font-medium text-zinc-200 transition-colors shrink-0 cursor-pointer"
+              >
+                {clearedSession ? 'Sessão limpa!' : 'Limpar logins'}
+              </button>
+            </div>
           </div>
 
           {/* Engines status */}

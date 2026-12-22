@@ -3,10 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import type {
+  AnalyzedMedia,
   AppSettings,
   DownloadRequest,
   DownloadTask,
   EngineStatus,
+  InteractiveCaptureUpdate,
   TorrentDownloadRequest,
 } from '../shared/types';
 import { BinaryManager } from './core/binaryManager';
@@ -28,7 +30,7 @@ import {
 } from './core/torrentParser';
 import { TrackerService } from './core/trackers';
 import { YtDlpService } from './core/ytdlpService';
-import { deepSniffPage } from './sniffer';
+import { deepSniffPage, InteractiveCaptureManager } from './sniffer';
 
 let mainWindow: BrowserWindow | null = null;
 let binaryManager: BinaryManager;
@@ -37,6 +39,7 @@ let trackerService: TrackerService;
 let ytdlpService: YtDlpService;
 let downloadManager: DownloadManager;
 let torrentManager: TorrentManager;
+let interactiveCapture: InteractiveCaptureManager;
 
 // Register privileged custom protocol for safe local preview & generated thumbnails
 protocol.registerSchemesAsPrivileged([
@@ -128,6 +131,41 @@ function broadcastEngineStatus(status: EngineStatus): void {
   }
 }
 
+function broadcastInteractiveUpdate(update: InteractiveCaptureUpdate): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('interactive:updated', update);
+  }
+}
+
+async function refineSniffedMedia(sniffed: AnalyzedMedia): Promise<AnalyzedMedia> {
+  const primary = sniffed.sniffedStreams?.[0];
+  if (!primary) return sniffed;
+
+  // If the sniffer captured an embedded player (e.g. private Vimeo/Wistia) or HLS master,
+  // try probing it with yt-dlp using the exact captured Referer/Cookie headers to unlock all resolutions + metadata!
+  if (primary.kind === 'embed' || primary.kind === 'hls' || primary.kind === 'dash') {
+    try {
+      const settings = store.getSettings();
+      if (binaryManager.isYtDlpInstalled()) {
+        const probed = await ytdlpService.analyze(primary.url, settings, primary.headers);
+        return {
+          ...probed,
+          url: primary.url,
+          title: probed.title && probed.title !== 'Vídeo sem título' ? probed.title : sniffed.title,
+          thumbnail: probed.thumbnail || sniffed.thumbnail,
+          source: 'deep-sniffer',
+          sniffedStreams: sniffed.sniffedStreams,
+          requestHeaders: primary.headers,
+        };
+      }
+    } catch {
+      // Fall back seamlessly to direct sniffed formats + captured headers
+    }
+  }
+
+  return sniffed;
+}
+
 function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: 1000,
@@ -204,7 +242,8 @@ function registerIpcHandlers(): void {
       const settings = store.getSettings();
 
       if (options?.forceDeepSniff) {
-        return deepSniffPage(rawUrl);
+        const sniffed = await deepSniffPage(rawUrl);
+        return refineSniffedMedia(sniffed);
       }
 
       if (!binaryManager.isYtDlpInstalled()) {
@@ -222,7 +261,8 @@ function registerIpcHandlers(): void {
 
         if (settings.autoDeepSniff) {
           try {
-            return await deepSniffPage(rawUrl);
+            const sniffed = await deepSniffPage(rawUrl);
+            return refineSniffedMedia(sniffed);
           } catch (sniffErr) {
             if (message === 'UNSUPPORTED_URL') {
               throw sniffErr;
@@ -237,12 +277,28 @@ function registerIpcHandlers(): void {
 
         throw new Error(
           message === 'UNSUPPORTED_URL'
-            ? 'Site não suportado diretamente. Ative o Modo Profundo para detectar streams na página.'
+            ? 'Site não suportado diretamente. Use o Modo Profundo ou Modo Interativo (com login).'
             : message
         );
       }
     }
   );
+
+  // Interactive browser capture (for sites requiring user login or clicking Play inside iframes)
+  ipcMain.handle('interactive:start', async (_event, rawUrl: string) => {
+    await interactiveCapture.start(rawUrl);
+  });
+  ipcMain.handle('interactive:finish', async (_event, selectedStreamId?: string) => {
+    const result = await interactiveCapture.finish(selectedStreamId);
+    if (!result) return null;
+    return refineSniffedMedia(result);
+  });
+  ipcMain.handle('interactive:cancel', async () => {
+    await interactiveCapture.cancel();
+  });
+  ipcMain.handle('interactive:clear-session', async () => {
+    await InteractiveCaptureManager.clearSession();
+  });
 
   // Torrent analysis (magnet link, local .torrent file, or remote .torrent URL)
   ipcMain.handle('torrent:analyze', async (_event, input: { uri?: string; filePath?: string }) => {
@@ -473,6 +529,7 @@ app.whenReady().then(() => {
     userDataDir,
     broadcastDownloads
   );
+  interactiveCapture = new InteractiveCaptureManager(broadcastInteractiveUpdate);
 
   // Serve strictly scoped local thumbnails & downloaded media for in-app preview
   protocol.handle('velo-media', (request) => {
@@ -533,6 +590,7 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => {
+  interactiveCapture?.cancel().catch(() => {});
   downloadManager?.shutdown();
   torrentManager?.shutdown();
 });

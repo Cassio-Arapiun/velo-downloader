@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Globe, Layers, Magnet, Radar, Trash2 } from 'lucide-react';
+import { Globe, Layers, Loader2, Magnet, MonitorPlay, Radar, Trash2, X } from 'lucide-react';
 import type {
   AnalyzedMedia,
   AnalyzedTorrent,
@@ -7,6 +7,7 @@ import type {
   DownloadRequest,
   DownloadTask,
   EngineStatus,
+  InteractiveCaptureUpdate,
   TorrentDownloadRequest,
 } from '@shared/types';
 import { TitleBar } from './components/TitleBar';
@@ -36,6 +37,8 @@ export default function App() {
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
   const [preview, setPreview] = useState<AnalyzedMedia | null>(null);
   const [torrentPreview, setTorrentPreview] = useState<AnalyzedTorrent | null>(null);
+  const [interactiveState, setInteractiveState] = useState<InteractiveCaptureUpdate | null>(null);
+  const [finishingCapture, setFinishingCapture] = useState(false);
   const [draggingTorrent, setDraggingTorrent] = useState(false);
   const dragDepthRef = useRef(0);
 
@@ -66,6 +69,9 @@ export default function App() {
     const unsubEngine = window.velo.onEngineStatus((status) => {
       setEngineStatus(status);
     });
+    const unsubInteractive = window.velo.onInteractiveCaptureUpdate((update) => {
+      setInteractiveState(update.active || update.streams.length > 0 ? update : null);
+    });
 
     // Global paste shortcut for URLs and Magnet links
     const handleGlobalPaste = (e: ClipboardEvent) => {
@@ -83,6 +89,7 @@ export default function App() {
       mounted = false;
       unsubDownloads();
       unsubEngine();
+      unsubInteractive();
       window.removeEventListener('paste', handleGlobalPaste);
     };
   }, []);
@@ -125,6 +132,45 @@ export default function App() {
     } finally {
       setAnalyzing(false);
     }
+  };
+
+  const handleStartInteractive = async () => {
+    const trimmed = url.trim();
+    if (!trimmed) return;
+    setAnalyzeError(null);
+    setPreview(null);
+    setTorrentPreview(null);
+    try {
+      await window.velo.startInteractiveCapture(trimmed);
+    } catch (err) {
+      setAnalyzeError(cleanIpcError(err) || 'Não foi possível abrir o navegador de captura.');
+    }
+  };
+
+  const handleFinishInteractive = async (streamId?: string) => {
+    setFinishingCapture(true);
+    setAnalyzeError(null);
+    try {
+      const result = await window.velo.finishInteractiveCapture(streamId);
+      setInteractiveState(null);
+      if (result) {
+        setPreview(result);
+      } else {
+        setAnalyzeError(
+          'Nenhum stream de vídeo foi capturado. Dê Play no vídeo antes de finalizar a captura.'
+        );
+      }
+    } catch (err) {
+      setInteractiveState(null);
+      setAnalyzeError(cleanIpcError(err) || 'Erro ao finalizar captura.');
+    } finally {
+      setFinishingCapture(false);
+    }
+  };
+
+  const handleCancelInteractive = async () => {
+    await window.velo.cancelInteractiveCapture();
+    setInteractiveState(null);
   };
 
   const handlePickTorrentFile = async () => {
@@ -250,7 +296,7 @@ export default function App() {
     return downloads;
   }, [downloads, filterTab]);
 
-  const isEmptyHome = !preview && !torrentPreview && downloads.length === 0;
+  const isEmptyHome = !preview && !torrentPreview && !interactiveState && downloads.length === 0;
 
   return (
     <div
@@ -301,6 +347,7 @@ export default function App() {
             url={url}
             onUrlChange={setUrl}
             onAnalyze={handleAnalyze}
+            onStartInteractive={handleStartInteractive}
             onPickTorrentFile={handlePickTorrentFile}
             analyzing={analyzing}
             deepSniffMode={deepSniffMode}
@@ -308,6 +355,91 @@ export default function App() {
             error={analyzeError}
             onClearError={() => setAnalyzeError(null)}
           />
+
+          {/* Interactive Browser Capture Live Panel */}
+          {interactiveState && (
+            <div className="mt-5 rounded-2xl bg-[#111114] border border-indigo-500/25 p-4 shadow-xl shadow-black/40">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center shrink-0">
+                    <MonitorPlay className="w-4 h-4 text-indigo-300" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-xs sm:text-sm font-semibold text-zinc-100">
+                        Captura Interativa {interactiveState.active ? 'ativa' : 'concluída'}
+                      </h2>
+                      {interactiveState.active && (
+                        <span className="w-2 h-2 rounded-full bg-indigo-400 animate-pulse" />
+                      )}
+                    </div>
+                    <p className="text-[11px] text-zinc-400 truncate">
+                      {interactiveState.active
+                        ? 'Faça login na janela aberta e dê Play na aula — os vídeos aparecerão abaixo automaticamente.'
+                        : interactiveState.pageTitle || interactiveState.pageUrl}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleCancelInteractive}
+                  className="p-1 rounded-md text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.06] cursor-pointer"
+                  title="Cancelar captura"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {interactiveState.drmDetected && interactiveState.streams.length === 0 && (
+                <div className="mt-3 px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-xs text-amber-200">
+                  Detectamos sinal de proteção DRM nesta página. Vídeos protegidos por DRM não podem
+                  ser baixados.
+                </div>
+              )}
+
+              {interactiveState.streams.length > 0 ? (
+                <div className="mt-3.5 pt-3 border-t border-white/[0.06] space-y-2">
+                  <p className="text-[11px] font-medium text-zinc-400">
+                    Streams detectados ({interactiveState.streams.length})
+                  </p>
+                  <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                    {interactiveState.streams.map((stream, idx) => (
+                      <div
+                        key={stream.id}
+                        className="px-3 py-2 rounded-xl bg-[#0B0B0E] border border-white/[0.07] flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-medium text-zinc-200 truncate">
+                            #{idx + 1} · {stream.label}
+                          </p>
+                          <p className="text-[10px] text-zinc-500 font-mono truncate">
+                            {stream.url}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={finishingCapture}
+                          onClick={() => handleFinishInteractive(stream.id)}
+                          className="h-7 px-3 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-[11px] font-semibold shrink-0 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          {finishingCapture ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : null}
+                          <span>Usar este</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-3.5 pt-3 border-t border-white/[0.06] flex items-center gap-2 text-xs text-zinc-500">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-400" />
+                  <span>Aguardando você iniciar o vídeo na janela aberta...</span>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Subtle capability hints on empty state */}
           {isEmptyHome && (

@@ -4,6 +4,7 @@ import type {
   DownloadRequest,
   DownloadTask,
   EngineStatus,
+  InteractiveCaptureUpdate,
   TorrentDownloadRequest,
   VeloAPI,
 } from '../shared/types';
@@ -24,6 +25,17 @@ const api: VeloAPI = {
 
   analyzeUrl: (url: string, options?: { forceDeepSniff?: boolean }) =>
     ipcRenderer.invoke('media:analyze', url, options),
+  startInteractiveCapture: (url: string) => ipcRenderer.invoke('interactive:start', url),
+  finishInteractiveCapture: (selectedStreamId?: string) =>
+    ipcRenderer.invoke('interactive:finish', selectedStreamId),
+  cancelInteractiveCapture: () => ipcRenderer.invoke('interactive:cancel'),
+  clearBrowserSession: () => ipcRenderer.invoke('interactive:clear-session'),
+  onInteractiveCaptureUpdate: (cb: (update: InteractiveCaptureUpdate) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, update: InteractiveCaptureUpdate) =>
+      cb(update);
+    ipcRenderer.on('interactive:updated', listener);
+    return () => ipcRenderer.removeListener('interactive:updated', listener);
+  },
   analyzeTorrent: (input: { uri?: string; filePath?: string }) =>
     ipcRenderer.invoke('torrent:analyze', input),
   pickTorrentFile: () => ipcRenderer.invoke('dialog:pick-torrent-file'),

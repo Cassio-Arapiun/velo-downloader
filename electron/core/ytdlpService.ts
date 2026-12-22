@@ -3,14 +3,18 @@ import { promisify } from 'node:util';
 import type { AnalyzedMedia, AppSettings } from '../../shared/types';
 import { BinaryManager } from './binaryManager';
 import { parseYtDlpInfo, type RawYtDlpInfo } from './formatParser';
-import { validateCookiesBrowser, validateSafeExternalUrl } from './security';
+import { sanitizeHeaders, validateCookiesBrowser, validateSafeExternalUrl } from './security';
 
 const execFileAsync = promisify(execFile);
 
 export class YtDlpService {
   constructor(private readonly binaryManager: BinaryManager) {}
 
-  async analyze(rawUrl: string, settings: AppSettings): Promise<AnalyzedMedia> {
+  async analyze(
+    rawUrl: string,
+    settings: AppSettings,
+    extraHeaders?: Record<string, string>
+  ): Promise<AnalyzedMedia> {
     const url = validateSafeExternalUrl(rawUrl);
 
     if (!this.binaryManager.isYtDlpInstalled()) {
@@ -28,6 +32,11 @@ export class YtDlpService {
     const browser = validateCookiesBrowser(settings.cookiesBrowser);
     if (browser !== 'none') {
       args.push('--cookies-from-browser', browser);
+    }
+
+    const cleanHeaders = sanitizeHeaders(extraHeaders);
+    for (const [key, value] of Object.entries(cleanHeaders)) {
+      args.push('--add-header', `${key}: ${value}`);
     }
 
     args.push('--', url);
