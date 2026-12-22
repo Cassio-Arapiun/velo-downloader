@@ -1,7 +1,9 @@
 {
   "name": "velo-downloader",
   "version": "1.0.0",
-  "description": "Downloader universal de vídeos moderno, minimalista e funcional.",
+  "description": "Downloader universal de vídeos e filmes Torrent moderno, minimalista e funcional.",
+  "author": "Cassio Arapiun",
+  "license": "MIT",
   "main": "dist-electron/main.cjs",
   "private": true,
   "scripts": {
@@ -53,6 +55,13 @@
     "win": {
       "target": "nsis",
       "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Velo"
     }
   },
   "allowScripts": {
